@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ตรวจสอบการตั้งค่า Supabase | Blissiam</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="config.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Kanit', 'sans-serif'] },
+                    colors: {
+                        paper: { 50: '#fdfcfa', 100: '#f6f3ee', 200: '#ece7de', 300: '#ddd6c9' },
+                        ink: { 900: '#1a1a1a', 700: '#3a3a3a', 500: '#6b6b6b', 300: '#9c9c9c', 200: '#c2c2c2' },
+                        accent: { 300: '#f6a87e', 400: '#ee8350', 500: '#e8622c', 600: '#c94f1e', 700: '#a23e15' },
+                        gold: { 300: '#f6d488', 400: '#f0bd53', 500: '#eab02f', 600: '#c8910f' },
+                        line: '#e8e3d9'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>body { font-family: 'Kanit', sans-serif; background: #fdfcfa; }</style>
+</head>
+<body class="min-h-screen p-6 text-ink-900">
+    <div class="max-w-2xl mx-auto">
+        <div class="bg-white rounded-3xl p-8 border border-line">
+            <h1 class="text-2xl font-bold mb-2">ตรวจสอบการตั้งค่า Supabase</h1>
+            <p class="text-ink-500 text-sm mb-6">หน้านี้ช่วยตรวจว่า config.js และฐานข้อมูลพร้อมใช้งานหรือยัง</p>
+            <div id="results" class="space-y-3"></div>
+            <div class="mt-8 pt-6 border-t border-line">
+                <h2 class="font-bold mb-3 text-ink-900">ขั้นตอนที่ต้องทำใน Supabase Dashboard</h2>
+                <ol class="text-sm text-ink-500 space-y-2 list-decimal list-inside">
+                    <li>SQL Editor → วางและรัน <code class="bg-paper-100 px-1.5 py-0.5 rounded text-accent-600">supabase-schema.sql</code> ทั้งไฟล์</li>
+                    <li>Database → Replication → เปิด Realtime สำหรับ <strong class="text-ink-900">messages</strong>, <strong class="text-ink-900">queue</strong>, <strong class="text-ink-900">rooms</strong></li>
+                    <li>Authentication → Sign In / Providers → เปิด <strong class="text-ink-900">Anonymous Sign-Ins</strong></li>
+                    <li>Authentication → Users → สร้างบัญชีแอดมิน (อีเมล/รหัสผ่าน)</li>
+                    <li>SQL Editor → รัน: <code class="bg-paper-100 px-1.5 py-0.5 rounded text-xs text-accent-600">UPDATE profiles SET status = 'admin' WHERE id = 'uuid-ของแอดมิน';</code></li>
+                </ol>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <a href="index.html" class="px-4 py-2 bg-accent-500 text-white rounded-full text-sm hover:bg-accent-600 transition">ไปหน้าแรก</a>
+                <button onclick="location.reload()" class="px-4 py-2 border border-line text-ink-700 rounded-full text-sm hover:bg-paper-100 transition">ตรวจสอบอีกครั้ง</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        const results = document.getElementById('results');
+
+        function addResult(ok, title, detail) {
+            const el = document.createElement('div');
+            el.className = `flex items-start gap-3 p-4 rounded-xl ${ok ? 'bg-orange-50 border border-orange-100' : 'bg-red-50 border border-red-100'}`;
+            el.innerHTML = `
+                <span class="${ok ? 'text-orange-500' : 'text-red-500'} text-lg leading-none mt-0.5">${ok ? '●' : '✕'}</span>
+                <div>
+                    <div class="font-semibold ${ok ? 'text-orange-600' : 'text-red-600'}">${title}</div>
+                    ${detail ? `<div class="text-sm mt-1 ${ok ? 'text-ink-500' : 'text-red-500'}">${detail}</div>` : ''}
+                </div>`;
+            results.appendChild(el);
+        }
+
+        async function runChecks() {
+            if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) {
+                addResult(false, 'config.js ยังไม่ได้ตั้งค่า', 'แก้ไข SUPABASE_URL และ SUPABASE_ANON_KEY ใน config.js');
+                return;
+            }
+            addResult(true, 'config.js ตั้งค่าแล้ว', SUPABASE_URL);
+
+            const supabase = window.supabaseClient;
+            if (!supabase) {
+                addResult(false, 'ไม่สามารถสร้าง Supabase client ได้', 'ตรวจสอบว่า config.js โหลดหลัง supabase.min.js');
+                return;
+            }
+
+            try {
+                const { error: authError } = await supabase.auth.signInAnonymously();
+                if (authError) {
+                    addResult(false, 'Anonymous Sign-In ล้มเหลว', authError.message + ' — เปิด Anonymous Sign-Ins ใน Authentication → Providers');
+                    return;
+                }
+                addResult(true, 'Anonymous Sign-In ใช้งานได้');
+
+                const tables = ['profiles', 'rooms', 'messages', 'queue', 'reports'];
+                for (const table of tables) {
+                    const { error } = await supabase.from(table).select('*', { count: 'exact', head: true });
+                    if (error) {
+                        addResult(false, `ตาราง "${table}" ไม่พร้อม`, error.message + ' — รัน supabase-schema.sql ใน SQL Editor');
+                    } else {
+                        addResult(true, `ตาราง "${table}" พร้อมใช้งาน`);
+                    }
+                }
+
+                await supabase.auth.signOut();
+                addResult(true, 'ระบบพร้อมใช้งาน!', 'เปิด index.html เพื่อเริ่มทดสอบแชท');
+            } catch (err) {
+                addResult(false, 'เกิดข้อผิดพลาด', err.message);
+            }
+        }
+
+        runChecks();
+    </script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ห้องสนทนา | Blissiam</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="config.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Kanit', 'sans-serif'] },
+                    colors: {
+                        paper: { 50: '#fdfcfa', 100: '#f6f3ee', 200: '#ece7de', 300: '#ddd6c9' },
+                        ink: { 900: '#1a1a1a', 700: '#3a3a3a', 500: '#6b6b6b', 300: '#9c9c9c', 200: '#c2c2c2' },
+                        accent: { 300: '#f6a87e', 400: '#ee8350', 500: '#e8622c', 600: '#c94f1e', 700: '#a23e15' },
+                        gold: { 300: '#f6d488', 400: '#f0bd53', 500: '#eab02f', 600: '#c8910f' },
+                        line: '#e8e3d9'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Kanit', sans-serif; background: #fdfcfa; }
+        .chat-bubble { animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .typing-dot { animation: typing 1.4s infinite ease-in-out both; }
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes typing { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        .dot-pulse circle { animation: dotPulse 1.4s ease-in-out infinite; }
+        .dot-pulse circle:nth-child(1) { animation-delay: 0s; }
+        .dot-pulse circle:nth-child(2) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(3) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(4) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(5) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(6) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(7) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(8) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(9) { animation-delay: 0.4s; }
+        @keyframes dotPulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+    </style>
+</head>
+<body class="h-screen text-ink-900 overflow-hidden">
+    <div id="root" class="h-full"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const supabase = window.supabaseClient;
+
+        function DotLogo({ size = 28, animated = false }) {
+            return (
+                <svg width={size} height={size} viewBox="0 0 28 28" fill="none" class={animated ? 'dot-pulse' : ''}>
+                    <circle cx="4" cy="4" r="3" fill="#1a1a1a"/><circle cx="14" cy="4" r="3" fill="#1a1a1a"/><circle cx="24" cy="4" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="14" r="3" fill="#1a1a1a"/><circle cx="14" cy="14" r="3" fill="#e8622c"/><circle cx="24" cy="14" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="24" r="3" fill="#1a1a1a"/><circle cx="14" cy="24" r="3" fill="#1a1a1a"/><circle cx="24" cy="24" r="3" fill="#1a1a1a"/>
+                </svg>
+            );
+        }
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [profile, setProfile] = useState(null);
+            const [room, setRoom] = useState(null);
+            const [messages, setMessages] = useState([]);
+            const [input, setInput] = useState('');
+            const [partner, setPartner] = useState(null);
+            const [partnerTyping, setPartnerTyping] = useState(false);
+            const [showReport, setShowReport] = useState(false);
+            const [reportReason, setReportReason] = useState('');
+            const [showEndConfirm, setShowEndConfirm] = useState(false);
+            const [error, setError] = useState(null);
+            const messagesEndRef = useRef(null);
+            const inputRef = useRef(null);
+            const typingTimeoutRef = useRef(null);
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const roomId = urlParams.get('room');
+
+            useEffect(() => {
+                if (!roomId) {
+                    window.location.href = 'index.html';
+                    return;
+                }
+                init();
+            }, []);
+
+            useEffect(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }, [messages, partnerTyping]);
+
+            async function init() {
+                try {
+                    const { data: { session } } = await supabase.auth.getSession();
+                    if (!session) {
+                        window.location.href = 'login.html';
+                        return;
+                    }
+                    setUser(session.user);
+
+                    const { data: profileData } = await supabase
+                        .from('profiles')
+                        .select('*')
+                        .eq('id', session.user.id)
+                        .single();
+                    setProfile(profileData);
+
+                    const { data: roomData } = await supabase
+                        .from('rooms')
+                        .select('*')
+                        .eq('id', roomId)
+                        .single();
+
+                    if (!roomData || roomData.status === 'closed') {
+                        window.location.href = 'index.html';
+                        return;
+                    }
+                    setRoom(roomData);
+
+                    const partnerId = roomData.venter_id === session.user.id ? roomData.listener_id : roomData.venter_id;
+                    const { data: partnerData } = await supabase
+                        .from('profiles')
+                        .select('*')
+                        .eq('id', partnerId)
+                        .single();
+                    setPartner(partnerData);
+
+                    await supabase.from('profiles').update({ status: 'in_chat' }).eq('id', session.user.id);
+
+                    const { data: msgData } = await supabase
+                        .from('messages')
+                        .select('*')
+                        .eq('room_id', roomId)
+                        .order('created_at', { ascending: true });
+                    setMessages(msgData || []);
+
+                    const msgChannel = supabase.channel('messages-' + roomId)
+                        .on('postgres_changes', {
+                            event: 'INSERT',
+                            schema: 'public',
+                            table: 'messages',
+                            filter: 'room_id=eq.' + roomId
+                        }, (payload) => {
+                            setMessages(prev => [...prev, payload.new]);
+                            if (payload.new.sender_id !== session.user.id) {
+                                setPartnerTyping(false);
+                            }
+                        })
+                        .subscribe();
+
+                    const roomChannel = supabase.channel('room-' + roomId)
+                        .on('postgres_changes', {
+                            event: 'UPDATE',
+                            schema: 'public',
+                            table: 'rooms',
+                            filter: 'id=eq.' + roomId
+                        }, (payload) => {
+                            if (payload.new.status === 'closed') {
+                                alert('คู่สนทนาออกจากห้องแล้ว');
+                                window.location.href = 'index.html';
+                            }
+                        })
+                        .subscribe();
+
+                    const typingChannel = supabase.channel('typing-' + roomId)
+                        .on('broadcast', { event: 'typing' }, (payload) => {
+                            if (payload.sender_id !== session.user.id) {
+                                setPartnerTyping(true);
+                                setTimeout(() => setPartnerTyping(false), 3000);
+                            }
+                        })
+                        .subscribe();
+
+                    return () => {
+                        msgChannel.unsubscribe();
+                        roomChannel.unsubscribe();
+                        typingChannel.unsubscribe();
+                    };
+
+                } catch (err) {
+                    setError(err.message);
+                }
+            }
+
+            async function sendMessage(e) {
+                e.preventDefault();
+                if (!input.trim() || !user) return;
+
+                const content = input.trim();
+                setInput('');
+
+                const { error } = await supabase.from('messages').insert({
+                    room_id: roomId,
+                    sender_id: user.id,
+                    content: content
+                });
+
+                if (error) console.error('Send error:', error);
+            }
+
+            function handleInputChange(e) {
+                setInput(e.target.value);
+
+                supabase.channel('typing-' + roomId).send({
+                    type: 'broadcast',
+                    event: 'typing',
+                    payload: { sender_id: user.id }
+                });
+            }
+
+            async function endChat() {
+                if (!room || !user) return;
+
+                await supabase.from('rooms').update({ 
+                    status: 'closed', 
+                    ended_at: new Date().toISOString(),
+                    ended_by: user.id
+                }).eq('id', roomId);
+
+                await supabase.from('profiles').update({ status: 'offline' }).eq('id', user.id);
+                await supabase.auth.signOut();
+                window.location.href = 'index.html';
+            }
+
+            async function submitReport() {
+                if (!reportReason.trim() || !partner) return;
+
+                await supabase.from('reports').insert({
+                    reporter_id: user.id,
+                    reported_user_id: partner.id,
+                    room_id: roomId,
+                    reason: reportReason
+                });
+
+                setShowReport(false);
+                setReportReason('');
+                alert('ส่งรายงานเรียบร้อยแล้ว ขอบคุณที่ช่วยดูแลชุมชน');
+            }
+
+            if (error) return (
+                <div class="h-full flex items-center justify-center p-6">
+                    <div class="bg-white border border-line p-8 rounded-3xl max-w-md text-center">
+                        <h2 class="text-xl font-bold text-ink-900 mb-2">เกิดข้อผิดพลาด</h2>
+                        <p class="text-ink-500 mb-6">{error}</p>
+                        <a href="index.html" class="bg-accent-500 text-white px-6 py-3 rounded-full hover:bg-accent-600 transition inline-block">กลับหน้าแรก</a>
+                    </div>
+                </div>
+            );
+
+            if (!room || !profile) return (
+                <div class="h-full flex items-center justify-center">
+                    <DotLogo size={40} animated={true} />
+                </div>
+            );
+
+            const isVenter = room.venter_id === user?.id;
+
+            return (
+                <div class="h-full flex flex-col bg-paper-50">
+                    {/* Header */}
+                    <header class="bg-white border-b border-line px-4 py-3 flex items-center justify-between shrink-0">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-full flex items-center justify-center bg-paper-100 border border-line">
+                                <svg class="w-5 h-5 text-accent-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    {isVenter ? (
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                    ) : (
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-6l-4 4v-4z"/>
+                                    )}
+                                </svg>
+                            </div>
+                            <div>
+                                <div class="font-semibold text-ink-900">
+                                    {partner ? partner.display_name : 'กำลังโหลด...'}
+                                </div>
+                                <div class="text-xs text-accent-600 flex items-center gap-1">
+                                    <div class="w-1.5 h-1.5 bg-accent-500 rounded-full"></div>
+                                    ออนไลน์
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onClick={() => setShowReport(true)} class="p-2 text-ink-300 hover:text-red-500 transition" title="รายงานปัญหา">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                            </button>
+                            <button onClick={() => setShowEndConfirm(true)} class="px-4 py-2 bg-red-50 text-red-500 border border-red-100 rounded-full text-sm hover:bg-red-100 transition">
+                                จบการสนทนา
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* Messages */}
+                    <div class="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-hide">
+                        <div class="bg-white border border-line rounded-2xl p-4 text-center text-sm text-ink-500 mb-4">
+                            <div class="flex items-center justify-center gap-2 mb-1">
+                                <DotLogo size={16} />
+                                <span class="font-semibold text-accent-600">เริ่มต้นสนทนา</span>
+                            </div>
+                            <div>จับคู่สำเร็จแล้ว คุณสามารถพูดคุยได้อย่างอิสระและปลอดภัย</div>
+                            <div class="text-xs mt-2 text-ink-300">ข้อความทั้งหมดจะไม่ถูกเก็บไว้หลังจบการสนทนา</div>
+                        </div>
+
+                        {messages.map((msg, i) => {
+                            const isMine = msg.sender_id === user.id;
+                            return (
+                                <div key={msg.id} class={`chat-bubble flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                    <div class={`max-w-[80%] px-4 py-3 rounded-2xl ${
+                                        isMine 
+                                            ? 'bg-accent-500 text-white rounded-br-md' 
+                                            : 'bg-white text-ink-900 rounded-bl-md border border-line'
+                                    }`}>
+                                        <div class="text-sm leading-relaxed">{msg.content}</div>
+                                        <div class={`text-xs mt-1 ${isMine ? 'text-white/70' : 'text-ink-300'}`}>
+                                            {new Date(msg.created_at).toLocaleTimeString('th-TH', {hour: '2-digit', minute:'2-digit'})}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+
+                        {partnerTyping && (
+                            <div class="chat-bubble flex justify-start">
+                                <div class="bg-white border border-line px-4 py-3 rounded-2xl rounded-bl-md">
+                                    <div class="flex gap-1">
+                                        <div class="w-2 h-2 bg-ink-300 rounded-full typing-dot"></div>
+                                        <div class="w-2 h-2 bg-ink-300 rounded-full typing-dot"></div>
+                                        <div class="w-2 h-2 bg-ink-300 rounded-full typing-dot"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                        <div ref={messagesEndRef} />
+                    </div>
+
+                    {/* Input */}
+                    <form onSubmit={sendMessage} class="bg-white border-t border-line p-4 shrink-0">
+                        <div class="flex gap-2">
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                value={input}
+                                onChange={handleInputChange}
+                                placeholder="พิมพ์ข้อความ..."
+                                class="flex-1 bg-paper-50 border border-line text-ink-900 placeholder-ink-300 rounded-full px-5 py-3 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent transition"
+                                maxLength={2000}
+                            />
+                            <button 
+                                type="submit"
+                                disabled={!input.trim()}
+                                class="w-12 h-12 bg-accent-500 text-white rounded-full flex items-center justify-center hover:bg-accent-600 transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                            >
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+                            </button>
+                        </div>
+                    </form>
+
+                    {/* Report Modal */}
+                    {showReport && (
+                        <div class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+                            <div class="bg-white border border-line rounded-3xl p-6 max-w-sm w-full">
+                                <h3 class="text-lg font-bold text-ink-900 mb-4">รายงานปัญหา</h3>
+                                <textarea
+                                    value={reportReason}
+                                    onChange={e => setReportReason(e.target.value)}
+                                    placeholder="อธิบายปัญหาที่พบ..."
+                                    class="w-full bg-paper-50 border border-line text-ink-900 placeholder-ink-300 rounded-xl p-3 mb-4 focus:outline-none focus:ring-2 focus:ring-accent-500 resize-none"
+                                    rows={3}
+                                />
+                                <div class="flex gap-2">
+                                    <button onClick={() => setShowReport(false)} class="flex-1 py-2 rounded-full border border-line text-ink-700 hover:bg-paper-100 transition">ยกเลิก</button>
+                                    <button onClick={submitReport} disabled={!reportReason.trim()} class="flex-1 py-2 rounded-full bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-40">ส่งรายงาน</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* End Chat Confirm */}
+                    {showEndConfirm && (
+                        <div class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+                            <div class="bg-white border border-line rounded-3xl p-6 max-w-sm w-full text-center">
+                                <h3 class="text-lg font-bold text-ink-900 mb-2">จบการสนทนา?</h3>
+                                <p class="text-ink-500 text-sm mb-6">คุณจะไม่สามารถกลับมาดูข้อความในห้องนี้ได้อีก</p>
+                                <div class="flex gap-2">
+                                    <button onClick={() => setShowEndConfirm(false)} class="flex-1 py-2 rounded-full border border-line text-ink-700 hover:bg-paper-100 transition">อยู่ต่อ</button>
+                                    <button onClick={endChat} class="flex-1 py-2 rounded-full bg-red-500 text-white hover:bg-red-600 transition">จบเลย</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>

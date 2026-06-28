@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blissiam - พื้นที่แบ่งปันน้ำใจ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="config.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Kanit', 'sans-serif'] },
+                    colors: {
+                        paper: { 50: '#fdfcfa', 100: '#f6f3ee', 200: '#ece7de', 300: '#ddd6c9' },
+                        ink: { 900: '#1a1a1a', 700: '#3a3a3a', 500: '#6b6b6b', 300: '#9c9c9c', 200: '#c2c2c2' },
+                        accent: { 300: '#f6a87e', 400: '#ee8350', 500: '#e8622c', 600: '#c94f1e', 700: '#a23e15' },
+                        gold: { 300: '#f6d488', 400: '#f0bd53', 500: '#eab02f', 600: '#c8910f' },
+                        line: '#e8e3d9'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Kanit', sans-serif; background: #fdfcfa; }
+        .watermark { font-size: 13rem; font-weight: 800; color: #1a1a1a; opacity: 0.045; letter-spacing: -0.02em; white-space: nowrap; user-select: none; }
+        @media (max-width: 768px) { .watermark { font-size: 6rem; } }
+        .fade-in { animation: fadeIn 0.7s ease-out forwards; opacity: 0; transform: translateY(16px); }
+        @keyframes fadeIn { to { opacity: 1; transform: translateY(0); } }
+        .role-card { transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+        .role-card:hover { transform: translateY(-6px); box-shadow: 0 20px 40px -10px rgba(0,0,0,0.12); }
+        .dot-pulse circle { animation: dotPulse 1.4s ease-in-out infinite; }
+        .dot-pulse circle:nth-child(1) { animation-delay: 0s; }
+        .dot-pulse circle:nth-child(2) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(3) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(4) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(5) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(6) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(7) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(8) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(9) { animation-delay: 0.4s; }
+        @keyframes dotPulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+        .scroll-row { scrollbar-width: none; }
+        .scroll-row::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="min-h-screen text-ink-900">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const supabase = window.supabaseClient;
+
+        function DotLogo({ size = 28, animated = false }) {
+            return (
+                <svg width={size} height={size} viewBox="0 0 28 28" fill="none" class={animated ? 'dot-pulse' : ''}>
+                    <circle cx="4" cy="4" r="3" fill="#1a1a1a"/><circle cx="14" cy="4" r="3" fill="#1a1a1a"/><circle cx="24" cy="4" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="14" r="3" fill="#1a1a1a"/><circle cx="14" cy="14" r="3" fill="#e8622c"/><circle cx="24" cy="14" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="24" r="3" fill="#1a1a1a"/><circle cx="14" cy="24" r="3" fill="#1a1a1a"/><circle cx="24" cy="24" r="3" fill="#1a1a1a"/>
+                </svg>
+            );
+        }
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [profile, setProfile] = useState(null);
+            const [loading, setLoading] = useState(true);
+            const [starting, setStarting] = useState(false);
+
+            useEffect(() => {
+                checkUser();
+                const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+                    setUser(session?.user || null);
+                    if (session?.user) loadProfile(session.user.id);
+                    else setProfile(null);
+                });
+                return () => listener.subscription.unsubscribe();
+            }, []);
+
+            async function checkUser() {
+                const { data: { session } } = await supabase.auth.getSession();
+                setUser(session?.user || null);
+                if (session?.user) await loadProfile(session.user.id);
+                setLoading(false);
+            }
+
+            async function loadProfile(userId) {
+                const { data } = await supabase.from('profiles').select('display_name, status').eq('id', userId).single();
+                setProfile(data);
+            }
+
+            async function logout() {
+                await supabase.auth.signOut();
+            }
+
+            async function startWithRole(role) {
+                if (!user) {
+                    window.location.href = `login.html?redirect=queue.html&role=${role}`;
+                    return;
+                }
+                setStarting(true);
+                try {
+                    await supabase.from('profiles').update({
+                        role_preference: role,
+                        status: 'waiting',
+                        last_seen: new Date().toISOString()
+                    }).eq('id', user.id);
+                    window.location.href = 'queue.html?role=' + role;
+                } catch (err) {
+                    alert('เกิดข้อผิดพลาด: ' + err.message);
+                    setStarting(false);
+                }
+            }
+
+            if (loading) return (
+                <div class="min-h-screen flex items-center justify-center bg-paper-50">
+                    <DotLogo size={40} animated={true} />
+                </div>
+            );
+
+            const isAdmin = profile?.status === 'admin';
+
+            return (
+                <div class="relative min-h-screen">
+                    {/* Navbar */}
+                    <nav class="sticky top-0 w-full z-50 bg-paper-50 border-b border-line px-6 py-4">
+                        <div class="max-w-6xl mx-auto flex justify-between items-center">
+                            <a href="index.html" class="flex items-center gap-3">
+                                <DotLogo />
+                                <span class="text-xl font-bold tracking-tight">Blissiam</span>
+                            </a>
+                            <div class="flex items-center gap-5">
+                                {user && profile ? (
+                                    <>
+                                        <span class="text-sm text-ink-500 hidden sm:inline">
+                                            สวัสดี, {profile.display_name}
+                                        </span>
+                                        <button onClick={logout} class="text-sm text-ink-700 hover:text-accent-600 transition font-medium">
+                                            ออกจากระบบ
+                                        </button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <a href="login.html" class="text-sm text-ink-700 hover:text-accent-600 transition font-medium">
+                                            เข้าสู่ระบบ
+                                        </a>
+                                        <a href="signup.html" class="text-sm bg-ink-900 text-white px-5 py-2.5 rounded-full hover:bg-accent-600 transition font-medium">
+                                            สร้างบัญชี
+                                        </a>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </nav>
+
+                    {/* Hero */}
+                    <section class="relative pt-20 pb-12 px-6 overflow-hidden">
+                        <div class="absolute top-8 left-1/2 -translate-x-1/2 pointer-events-none select-none">
+                            <span class="watermark">BLISSIAM</span>
+                        </div>
+                        <div class="max-w-3xl mx-auto text-center relative z-10 fade-in">
+                            <div class="inline-flex items-center gap-2 text-accent-600 text-xs font-semibold uppercase tracking-widest mb-6">
+                                <span class="w-1.5 h-1.5 rounded-full bg-accent-500"></span>
+                                พื้นที่ปลอดภัย · ไม่ระบุตัวตน · ฟรี
+                            </div>
+                            <h1 class="text-5xl md:text-6xl font-bold leading-[1.1] mb-6">
+                                พื้นที่แบ่งปันน้ำใจ
+                            </h1>
+                            <p class="text-lg text-ink-500 max-w-xl mx-auto leading-relaxed">
+                                ไม่ว่าจะเป็นใคร อยู่ที่ไหน ไม่ว่าจะกี่โมง
+                                มีคนพร้อมรับฟังคุณอยู่เสมอ
+                            </p>
+                        </div>
+                    </section>
+
+                    {/* Role / content cards — horizontal scroll row */}
+                    <section class="px-6 pb-20">
+                        <div class="max-w-6xl mx-auto">
+                            <div class="flex items-end justify-between mb-6">
+                                <h2 class="text-xl font-bold">
+                                    {isAdmin ? 'ระบบจัดการ' : 'เริ่มต้นเลย'}
+                                    <span class="text-ink-300 font-normal ml-1">({isAdmin ? 1 : 3})</span>
+                                </h2>
+                                <span class="text-sm text-ink-300 hidden sm:inline">เลื่อนดูเพิ่มเติม →</span>
+                            </div>
+
+                            <div class="flex gap-5 overflow-x-auto scroll-row pb-4 -mx-6 px-6 sm:mx-0 sm:px-0">
+                                {isAdmin ? (
+                                    <a href="admin.html" class="role-card shrink-0 w-80 bg-white border border-line rounded-3xl overflow-hidden">
+                                        <div class="h-48 bg-ink-900 flex items-end p-5 relative overflow-hidden">
+                                            <svg class="absolute -right-5 -top-4 w-40 h-40 text-white/10" viewBox="0 0 120 120" fill="none">
+                                                <rect x="28" y="30" width="64" height="48" rx="6" stroke="currentColor" stroke-width="3"/>
+                                                <path d="M28 44h64" stroke="currentColor" stroke-width="3"/>
+                                                <circle cx="38" cy="37" r="2.5" fill="currentColor"/>
+                                                <circle cx="46" cy="37" r="2.5" fill="currentColor"/>
+                                                <rect x="38" y="54" width="18" height="14" rx="2" stroke="currentColor" stroke-width="2.5"/>
+                                                <rect x="64" y="54" width="18" height="14" rx="2" stroke="currentColor" stroke-width="2.5"/>
+                                            </svg>
+                                            <DotLogo size={24} />
+                                            <h3 class="absolute bottom-5 left-5 text-white text-2xl font-bold">ไปหน้าจัดการระบบ</h3>
+                                        </div>
+                                        <div class="p-5">
+                                            <p class="text-sm text-ink-500">ดูคิว ห้องแชท รายงาน และผู้ใช้ทั้งหมด</p>
+                                        </div>
+                                    </a>
+                                ) : (
+                                    <>
+                                        <button onClick={() => startWithRole('venter')} disabled={starting}
+                                            class="role-card shrink-0 w-80 text-left bg-white border border-line rounded-3xl overflow-hidden disabled:opacity-50">
+                                            <div class="h-48 bg-accent-500 flex items-end p-5 relative overflow-hidden">
+                                                <svg class="absolute -right-4 -top-2 w-40 h-40 text-white/15" viewBox="0 0 120 120" fill="none">
+                                                    <circle cx="58" cy="50" r="26" stroke="currentColor" stroke-width="3"/>
+                                                    <path d="M40 96c0-14 8-22 18-22s18 8 18 22" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                                                    <path d="M86 30c4 2 6 6 6 10s-2 8-6 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                                                    <path d="M96 24c6 3 9 9 9 16s-3 13-9 16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                                                </svg>
+                                                <svg class="w-7 h-7 text-white/70 absolute top-5 right-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-6l-4 4v-4z"/></svg>
+                                                <h3 class="relative text-white text-2xl font-bold">อยากระบาย</h3>
+                                            </div>
+                                            <div class="p-5 flex items-center justify-between">
+                                                <p class="text-sm text-ink-500">มีอะไรอยู่ในใจ พูดออกมาได้เลย</p>
+                                                <svg class="w-5 h-5 text-ink-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+                                            </div>
+                                        </button>
+
+                                        <button onClick={() => startWithRole('listener')} disabled={starting}
+                                            class="role-card shrink-0 w-80 text-left bg-white border border-line rounded-3xl overflow-hidden disabled:opacity-50">
+                                            <div class="h-48 bg-gold-500 flex items-end p-5 relative overflow-hidden">
+                                                <svg class="absolute -right-6 -top-3 w-40 h-40 text-white/15" viewBox="0 0 120 120" fill="none">
+                                                    <circle cx="55" cy="48" r="24" stroke="currentColor" stroke-width="3"/>
+                                                    <path d="M38 94c0-13 8-21 17-21s17 8 17 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                                                    <path d="M84 36c5 4 8 9 8 15s-3 11-8 15" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>
+                                                    <path d="M92 28c8 5 12 14 12 23s-4 18-12 23" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>
+                                                    <circle cx="96" cy="51" r="3" fill="currentColor"/>
+                                                </svg>
+                                                <svg class="w-7 h-7 text-white/70 absolute top-5 right-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                                <h3 class="relative text-white text-2xl font-bold">อยากรับฟัง</h3>
+                                            </div>
+                                            <div class="p-5 flex items-center justify-between">
+                                                <p class="text-sm text-ink-500">พร้อมเป็นกำลังใจให้ใครสักคน</p>
+                                                <svg class="w-5 h-5 text-ink-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+                                            </div>
+                                        </button>
+
+                                        <div class="role-card shrink-0 w-80 bg-white border border-line rounded-3xl overflow-hidden">
+                                            <div class="h-48 bg-ink-900 flex items-end p-5 relative overflow-hidden">
+                                                <svg class="absolute -right-5 -top-4 w-40 h-40 text-white/10" viewBox="0 0 120 120" fill="none">
+                                                    <path d="M30 55c0-18 12-32 30-32s30 14 30 32c0 4-10 7-30 7s-30-3-30-7z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+                                                    <path d="M30 55c0 16 8 30 30 30s30-14 30-30" stroke="currentColor" stroke-width="3"/>
+                                                    <circle cx="48" cy="52" r="3" fill="currentColor"/>
+                                                    <circle cx="72" cy="52" r="3" fill="currentColor"/>
+                                                </svg>
+                                                <DotLogo size={22} />
+                                                <h3 class="absolute bottom-5 left-5 text-white text-2xl font-bold">ไม่ระบุตัวตน</h3>
+                                            </div>
+                                            <div class="p-5">
+                                                <p class="text-sm text-ink-500">ไม่ต้องเปิดเผยชื่อจริง พูดคุยได้อย่างอิสระ</p>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Features */}
+                    <section class="py-20 px-6 bg-paper-100 border-t border-line">
+                        <div class="max-w-5xl mx-auto">
+                            <h2 class="text-3xl font-bold mb-12 text-center">สิ่งที่เราพร้อมมอบให้</h2>
+                            <div class="grid md:grid-cols-3 gap-8">
+                                {[
+                                    {icon: 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z', title: 'รับฟังอย่างเข้าใจ', desc: 'ไม่ตัดสิน พร้อมให้กำลังใจและเข้าใจความรู้สึกของคุณ'},
+                                    {icon: 'M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-6l-4 4v-4z', title: 'ระบายได้เต็มที่', desc: 'พูดคุย ระบาย หรือแชร์เรื่องราวได้อย่างอิสระและปลอดภัย'},
+                                    {icon: 'M16.5 7.5h-9v9h9v-9z M3.75 9h16.5M3.75 15h16.5M9 3.75v16.5M15 3.75v16.5', title: 'ไม่เก็บประวัติ', desc: 'ข้อความจะไม่ถูกเก็บไว้หลังจบการสนทนา ปลอดภัยทุกครั้ง'}
+                                ].map((f, i) => (
+                                    <div key={i} class="bg-white p-7 rounded-3xl border border-line">
+                                        <div class="w-12 h-12 mb-5 bg-paper-200 rounded-2xl flex items-center justify-center">
+                                            <svg class="w-6 h-6 text-accent-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d={f.icon}/></svg>
+                                        </div>
+                                        <h3 class="text-lg font-bold mb-2">{f.title}</h3>
+                                        <p class="text-ink-500 text-sm leading-relaxed">{f.desc}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* How it Works */}
+                    <section class="py-20 px-6">
+                        <div class="max-w-4xl mx-auto text-center">
+                            <h2 class="text-3xl font-bold mb-16">เริ่มต้นง่ายๆ ใน 3 ขั้นตอน</h2>
+                            <div class="flex flex-col md:flex-row gap-12 justify-center items-start">
+                                {[
+                                    {num: '01', title: 'สร้างบัญชี', desc: 'ลงทะเบียนและเข้าสู่ระบบ'},
+                                    {num: '02', title: 'เลือกบทบาท', desc: 'บอกเราว่าคุณอยากระบายหรือรับฟัง'},
+                                    {num: '03', title: 'พูดคุยกัน', desc: 'ระบบจับคู่แล้วเข้าห้องแชททันที'}
+                                ].map((s, i) => (
+                                    <div key={i} class="flex-1 max-w-xs">
+                                        <div class="text-5xl font-bold text-paper-300 mb-4">{s.num}</div>
+                                        <h3 class="text-lg font-bold mb-2">{s.title}</h3>
+                                        <p class="text-ink-500 text-sm">{s.desc}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Footer */}
+                    <footer class="bg-paper-50 border-t border-line py-10 px-6">
+                        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+                            <div class="flex items-center gap-2 text-sm text-ink-300">
+                                <DotLogo size={18} />
+                                <span>© 2026 BLISSIAM</span>
+                            </div>
+                            <p class="text-sm text-ink-500 text-center">
+                                พื้นที่แบ่งปันน้ำใจ — สร้างด้วยความห่วงใย
+                            </p>
+                        </div>
+                    </footer>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>

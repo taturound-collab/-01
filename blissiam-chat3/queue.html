@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>กำลังจับคู่... | Blissiam</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="config.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Kanit', 'sans-serif'] },
+                    colors: {
+                        paper: { 50: '#fdfcfa', 100: '#f6f3ee', 200: '#ece7de', 300: '#ddd6c9' },
+                        ink: { 900: '#1a1a1a', 700: '#3a3a3a', 500: '#6b6b6b', 300: '#9c9c9c', 200: '#c2c2c2' },
+                        accent: { 300: '#f6a87e', 400: '#ee8350', 500: '#e8622c', 600: '#c94f1e', 700: '#a23e15' },
+                        gold: { 300: '#f6d488', 400: '#f0bd53', 500: '#eab02f', 600: '#c8910f' },
+                        line: '#e8e3d9'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Kanit', sans-serif; background: #fdfcfa; }
+        .dot-pulse circle { animation: dotPulse 1.4s ease-in-out infinite; }
+        .dot-pulse circle:nth-child(1) { animation-delay: 0s; }
+        .dot-pulse circle:nth-child(2) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(3) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(4) { animation-delay: 0.1s; }
+        .dot-pulse circle:nth-child(5) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(6) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(7) { animation-delay: 0.2s; }
+        .dot-pulse circle:nth-child(8) { animation-delay: 0.3s; }
+        .dot-pulse circle:nth-child(9) { animation-delay: 0.4s; }
+        @keyframes dotPulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .watermark { font-size: 9rem; font-weight: 800; color: #1a1a1a; opacity: 0.04; letter-spacing: -0.02em; white-space: nowrap; user-select: none; }
+        @media (max-width: 768px) { .watermark { font-size: 4rem; } }
+    </style>
+</head>
+<body class="min-h-screen text-ink-900">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const supabase = window.supabaseClient;
+
+        function DotLogo({ size = 28, animated = false }) {
+            return (
+                <svg width={size} height={size} viewBox="0 0 28 28" fill="none" class={animated ? 'dot-pulse' : ''}>
+                    <circle cx="4" cy="4" r="3" fill="#1a1a1a"/><circle cx="14" cy="4" r="3" fill="#1a1a1a"/><circle cx="24" cy="4" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="14" r="3" fill="#1a1a1a"/><circle cx="14" cy="14" r="3" fill="#e8622c"/><circle cx="24" cy="14" r="3" fill="#1a1a1a"/>
+                    <circle cx="4" cy="24" r="3" fill="#1a1a1a"/><circle cx="14" cy="24" r="3" fill="#1a1a1a"/><circle cx="24" cy="24" r="3" fill="#1a1a1a"/>
+                </svg>
+            );
+        }
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [profile, setProfile] = useState(null);
+            const [queueStatus, setQueueStatus] = useState('joining'); // joining, waiting, matched
+            const [matchedRoom, setMatchedRoom] = useState(null);
+            const [waitTime, setWaitTime] = useState(0);
+            const [error, setError] = useState(null);
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const selectedRole = urlParams.get('role') || 'venter';
+
+            useEffect(() => {
+                init();
+            }, []);
+
+            useEffect(() => {
+                if (queueStatus === 'waiting') {
+                    const timer = setInterval(() => setWaitTime(t => t + 1), 1000);
+                    return () => clearInterval(timer);
+                }
+            }, [queueStatus]);
+
+            async function init() {
+                try {
+                    const { data: { session } } = await supabase.auth.getSession();
+                    if (!session) {
+                        window.location.href = 'login.html';
+                        return;
+                    }
+                    setUser(session.user);
+
+                    const { data: profileData } = await supabase
+                        .from('profiles')
+                        .select('*')
+                        .eq('id', session.user.id)
+                        .single();
+
+                    if (profileData) {
+                        setProfile(profileData);
+                        await joinQueue(session.user.id, profileData);
+                    }
+                } catch (err) {
+                    setError(err.message);
+                }
+            }
+
+            async function joinQueue(userId, profileData) {
+                try {
+                    const { data: activeRooms } = await supabase
+                        .from('rooms')
+                        .select('*')
+                        .or(`venter_id.eq.${userId},listener_id.eq.${userId}`)
+                        .eq('status', 'active')
+                        .single();
+
+                    if (activeRooms) {
+                        window.location.href = 'chat.html?room=' + activeRooms.id;
+                        return;
+                    }
+
+                    await supabase.from('profiles').update({ 
+                        status: 'waiting', 
+                        role_preference: selectedRole,
+                        last_seen: new Date().toISOString()
+                    }).eq('id', userId);
+
+                    const { data: queueData, error: queueError } = await supabase
+                        .from('queue')
+                        .insert({
+                            user_id: userId,
+                            role: selectedRole,
+                            status: 'waiting'
+                        })
+                        .select()
+                        .single();
+
+                    if (queueError) throw queueError;
+
+                    setQueueStatus('waiting');
+
+                    const channel = supabase.channel('queue-' + userId)
+                        .on('postgres_changes', {
+                            event: 'UPDATE',
+                            schema: 'public',
+                            table: 'queue',
+                            filter: 'user_id=eq.' + userId
+                        }, (payload) => {
+                            if (payload.new.status === 'matched' && payload.new.matched_room_id) {
+                                setMatchedRoom(payload.new.matched_room_id);
+                                setQueueStatus('matched');
+                                setTimeout(() => {
+                                    window.location.href = 'chat.html?room=' + payload.new.matched_room_id;
+                                }, 1500);
+                            }
+                        })
+                        .subscribe();
+
+                } catch (err) {
+                    setError('ไม่สามารถเข้าคิวได้: ' + err.message);
+                }
+            }
+
+            async function cancelQueue() {
+                if (!user) return;
+                await supabase.from('queue').update({ status: 'cancelled' }).eq('user_id', user.id);
+                await supabase.from('profiles').update({ status: 'offline' }).eq('id', user.id);
+                await supabase.auth.signOut();
+                window.location.href = 'index.html';
+            }
+
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins}:${secs.toString().padStart(2, '0')}`;
+            };
+
+            if (error) return (
+                <div class="min-h-screen flex items-center justify-center p-6">
+                    <div class="bg-white border border-line p-8 rounded-3xl max-w-md text-center">
+                        <h2 class="text-xl font-bold text-ink-900 mb-2">เกิดข้อผิดพลาด</h2>
+                        <p class="text-ink-500 mb-6">{error}</p>
+                        <a href="index.html" class="bg-accent-500 text-white px-6 py-3 rounded-full hover:bg-accent-600 transition inline-block">กลับหน้าแรก</a>
+                    </div>
+                </div>
+            );
+
+            return (
+                <div class="min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
+                    <div class="absolute top-10 left-1/2 -translate-x-1/2 pointer-events-none select-none">
+                        <span class="watermark">BLISSIAM</span>
+                    </div>
+
+                    <div class="relative z-10 max-w-md w-full">
+                        <div class="bg-white rounded-3xl p-10 text-center border border-line">
+
+                            {queueStatus === 'joining' && (
+                                <div>
+                                    <div class="flex justify-center mb-6">
+                                        <DotLogo size={36} animated={true} />
+                                    </div>
+                                    <h2 class="text-xl font-bold text-ink-900">กำลังเตรียมพื้นที่...</h2>
+                                </div>
+                            )}
+
+                            {queueStatus === 'waiting' && (
+                                <div class="fade-in">
+                                    <div class="flex justify-center mb-8">
+                                        <DotLogo size={48} animated={true} />
+                                    </div>
+
+                                    <h2 class="text-2xl font-bold text-ink-900 mb-2">
+                                        {selectedRole === 'venter' ? 'กำลังหาคนพร้อมรับฟัง...' : 'กำลังหาคนอยากระบาย...'}
+                                    </h2>
+                                    <p class="text-ink-500 mb-6">ใช้เวลารอไม่นาน เรากำลังหาคู่สนทนาที่เหมาะสมให้คุณ</p>
+
+                                    <div class="bg-paper-100 border border-line rounded-2xl p-4 mb-6">
+                                        <div class="text-3xl font-mono font-bold text-accent-600">{formatTime(waitTime)}</div>
+                                        <div class="text-sm text-ink-500">เวลารอ</div>
+                                    </div>
+
+                                    <div class="flex items-center justify-center gap-2 text-sm text-ink-500 mb-6">
+                                        <div class="w-1.5 h-1.5 bg-accent-500 rounded-full animate-pulse"></div>
+                                        คุณอยู่ในคิวแล้ว
+                                    </div>
+
+                                    <button onClick={cancelQueue} 
+                                        class="text-ink-500 hover:text-red-500 transition text-sm underline">
+                                        ยกเลิกและกลับหน้าแรก
+                                    </button>
+                                </div>
+                            )}
+
+                            {queueStatus === 'matched' && (
+                                <div class="fade-in">
+                                    <div class="flex justify-center mb-6">
+                                        <DotLogo size={40} />
+                                    </div>
+                                    <h2 class="text-2xl font-bold text-ink-900 mb-2">จับคู่สำเร็จ!</h2>
+                                    <p class="text-ink-500">กำลังพาคุณเข้าสู่ห้องสนทนา...</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
